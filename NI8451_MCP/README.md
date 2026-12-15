@@ -24,9 +24,10 @@ py -3.12 -m venv .venv
 
 本项目使用 MCP Python SDK 的 `FastMCP`，通过 stdio 运行，不需要 API Key 或网络监听端口。
 
-- `ni845x_i2c.py` — 对 `Ni845x.dll` 的 ctypes 封装（只有 I2C 部分）
-- `server.py` — MCP 服务本体
-- `test_ni845x_i2c.py`、`test_server.py` — 无硬件单元测试
+- `ni845x_i2c.py` — 对 `Ni845x.dll` 的 ctypes 封装（只有 I2C 部分，含超时配置与异常句柄清理）
+- `ni845x_worker.py` — 独立的驱动子进程隔离层与 `WorkerSession` 管理器（防止 DLL 崩溃或热拔插状态损坏拖垮 MCP 主进程）
+- `server.py` — MCP 服务本体（异步非阻塞 + 串行锁保护）
+- `test_ni845x_i2c.py`、`test_server.py` — 无硬件单元测试（含子进程崩溃/超时/致命错误自恢复验证）
 - `check_mcp.py` — 真实子进程握手和 USB 枚举检查
 
 ## 本地验证
@@ -83,8 +84,8 @@ claude mcp get ni8451-i2c
 | 工具 | 作用 |
 |---|---|
 | `list_devices` | 列出已连接的 USB-845x 设备 |
-| `connect(device_name?, io_voltage=None)` | 连接设备；未填名称时必须只发现一台。USB-8451 不设置电压 |
-| `disconnect` | 断开设备 |
+| `connect(device_name?, io_voltage=None, timeout_ms=5000)` | 连接设备并设置通信超时（默认 5000 ms）；未填名称时必须只发现一台。USB-8451 不设置电压 |
+| `disconnect` | 断开设备并回收驱动子进程 |
 | `status` | 查看当前连接状态 |
 | `i2c_scan(clock_rate_khz=100)` | 用脚本发送 START + 地址/写方向 + STOP，探测 0x03~0x77，无数据阶段 |
 | `i2c_write(address, data_hex, clock_rate_khz=100, address_size=7)` | 写数据 |
@@ -110,3 +111,4 @@ claude mcp get ni8451-i2c
   头文件核实一下参数类型即可
 - 当前只支持单个设备连接；如果你有多张 USB-8451，需要扩展成按
   `device_name` 区分的多实例管理
+- 驱动调用运行在独立子进程中：遇到 `-301701`/`-301707`/`-301708`/`-301709`、异常读取长度、通信超时或底层 DLL 崩溃（如 `0xC0000005`）时，服务会自动销毁并重置子进程与连接状态，主 MCP 服务不会退出；排查硬件或重新插拔 USB 后重新 `connect` 即可恢复
