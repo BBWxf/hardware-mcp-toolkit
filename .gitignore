@@ -27,6 +27,7 @@ dist/
 /SCOPE_MCP/scopes.json
 /MICROCHIP_MCP/config.json
 screenshots/
+waveforms/
 test_screenshot.png
 *.log
 
